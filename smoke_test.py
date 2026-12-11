@@ -340,6 +340,19 @@ class _Refused(Exception):
     pass
 
 
+def _ahead(days):
+    """A stay date the CLI accepts on whatever day the suite runs.
+
+    The CLI refuses a check-in in the past, so a fixed date in a check that
+    goes through it turns red on unchanged code once that date has passed.
+    """
+    return date.today() + timedelta(days=days)
+
+
+def _mmddyyyy(d):
+    return d.strftime("%m%d%Y")
+
+
 def _build(**kw):
     import page_flow
 
@@ -356,22 +369,27 @@ def check_build_query():
     check("a city NAME is kept for the lookup", q and q.city == "Goa" and q.city_code is None, why or "")
     check("...with dates a month ahead, one night",
           q and q.checkin == date.today() + timedelta(days=30) and q.nights == 1)
-    q, _ = _build(city="ctgoi", checkin="2026-12-01")
+    checkin = _ahead(60)
+    q, why = _build(city="ctgoi", checkin=checkin.isoformat())
+    check("a location CODE with a future check-in is accepted", q is not None, why or "")
     equal("a location CODE is taken as the code, checkout the next day",
-          (q.city_code, q.country_code, q.checkout), ("CTGOI", "IN", date(2026, 12, 2)))
+          (q.city_code, q.country_code, q.checkout) if q else None,
+          ("CTGOI", "IN", checkin + timedelta(days=1)))
     q, _ = _build(city="Goa", adults=3, rooms=2, child_age=[4])
     equal("rooms after the first get one adult each",
           [(r.adults, r.child_ages) for r in q.rooms], [(3, (4,)), (1, ())])
     _, why = _build(city="Goa", concurrency=2)
     check("--concurrency 2 is REFUSED, with the cursor as the reason",
           why and "cursor" in why, why or "")
-    _, why = _build(url="https://www.makemytrip.com/hotels/hotel-listing/?checkin=10152026"
-                        "&checkout=10162026&city=CTGOI", city="Goa")
+    _, why = _build(url="https://www.makemytrip.com/hotels/hotel-listing/?checkin=%s"
+                        "&checkout=%s&city=CTGOI" % (_mmddyyyy(_ahead(30)), _mmddyyyy(_ahead(31))),
+                    city="Goa")
     check("--url and --city together are refused", why and "--city" in why, why or "")
-    # A stay far in the future: a fixed date that has passed is refused
-    # before --sort is looked at.
-    q, why = _build(url="https://www.makemytrip.com/hotels/hotel-listing/?checkin=12012030"
-                        "&checkout=12022030&city=CTGOI", sort="price-asc")
+    # A future stay: a date that has passed is refused before --sort is
+    # looked at.
+    q, why = _build(url="https://www.makemytrip.com/hotels/hotel-listing/?checkin=%s"
+                        "&checkout=%s&city=CTGOI" % (_mmddyyyy(_ahead(30)), _mmddyyyy(_ahead(31))),
+                    sort="price-asc")
     check("--sort applies to a --url (the address carries no ordering)",
           q is not None and q.sort == "price-asc", why or "")
     _, why = _build()
@@ -1677,6 +1695,11 @@ def check_an_env_url_does_not_veto_typed_query_flags():
         "https://www.makemytrip.com/hotels/hotel-listing/?checkin=11102026"
         "&checkout=11112026&city=CTGOI&locusId=CTGOI&locusType=city"
         "&country=IN&roomStayQualifier=2e0e")
+    # The example's own dates go stale (.env.example says so), and the CLI
+    # rightly refuses a past check-in. What is under test is the precedence
+    # of a .env URL against typed flags, so give it a stay that is still ahead.
+    example = re.sub(r"\bcheckin=\d{8}", "checkin=" + _mmddyyyy(_ahead(30)), example)
+    example = re.sub(r"\bcheckout=\d{8}", "checkout=" + _mmddyyyy(_ahead(31)), example)
     env = {"MAKEMYTRIP_URL": example}
     with contextlib.redirect_stderr(io.StringIO()):
         q, code = _parse_cli(["--city", "Goa"], env)

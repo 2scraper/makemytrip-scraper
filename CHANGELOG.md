@@ -13,6 +13,7 @@ said so at the top of its release notes.
 
 - CI only: the scheduled canary now starts at 04:27 UTC (Mondays) instead of 05:50, so canaries that share one Scraping Browser profile no longer start at the same time and lock each other out.
 - CI only: the whole canary, free and paid jobs alike, now runs weekly (Mondays 05:50 UTC) and on a manual dispatch; the daily schedule is removed.
+- Tests only: the offline checks that go through the CLI's past check-in refusal now use stay dates relative to the day they run (including the `MAKEMYTRIP_URL` example read from `.env.example`), instead of fixed dates that had passed and turned the suite red on unchanged code from 2026-11-10. The refusal itself is unchanged.
 
 ## [0.2.0] — 2026-10-15
 
